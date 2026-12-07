@@ -10,6 +10,11 @@ name; see [`CONTEXT.md`](CONTEXT.md) for the rest of the evidence ladder.
 
 ## [Unreleased]
 
+### Fixed
+
+- A browser binary that cannot be started (missing or not executable) now fails the launch with a named
+  error. The `spawn` `error` event had no listener, so it crashed the server instead.
+
 ## [1.4.2] — 2026-11-25
 
 ### Fixed
