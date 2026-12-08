@@ -132,11 +132,15 @@ async function spawnAndAwaitPort({
   child.once("exit", () => {
     childExited = true;
   });
-  // A binary that cannot start (missing, not executable) reports through 'error', not a throw.
-  // Unhandled, that event crashes the whole process; handled, it is the failure the loop reports.
+  // Confirm that this child started before polling: an occupied port may already answer for a
+  // different browser, even when our binary is missing or not executable.
   let spawnError: Error | undefined;
-  child.once("error", (err) => {
-    spawnError = err;
+  await new Promise<void>((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", (err) => {
+      spawnError = err;
+      reject(new Error(`Could not start the browser (${bin}): ${err.message}`));
+    });
   });
 
   const deadline = Date.now() + startTimeoutMs;

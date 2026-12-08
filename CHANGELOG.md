@@ -13,7 +13,8 @@ name; see [`CONTEXT.md`](CONTEXT.md) for the rest of the evidence ladder.
 ### Fixed
 
 - A browser binary that cannot be started (missing or not executable) now fails the launch with a named
-  error. The `spawn` `error` event had no listener, so it crashed the server instead.
+  error. The `spawn` `error` event had no listener, so it crashed the server instead. Startup is
+  confirmed before polling, so a failed spawn cannot adopt another browser's debugging endpoint.
 
 ## [1.4.2] — 2026-11-25
 
