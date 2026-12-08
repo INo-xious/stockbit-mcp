@@ -132,6 +132,16 @@ async function spawnAndAwaitPort({
   child.once("exit", () => {
     childExited = true;
   });
+  // Confirm that this child started before polling: an occupied port may already answer for a
+  // different browser, even when our binary is missing or not executable.
+  let spawnError: Error | undefined;
+  await new Promise<void>((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", (err) => {
+      spawnError = err;
+      reject(new Error(`Could not start the browser (${bin}): ${err.message}`));
+    });
+  });
 
   const deadline = Date.now() + startTimeoutMs;
   for (;;) {
@@ -144,6 +154,7 @@ async function spawnAndAwaitPort({
     } catch {
       /* not up yet */
     }
+    if (spawnError) throw new Error(`Could not start the browser (${bin}): ${spawnError.message}`);
     if (childExited) throw new Error(ALREADY_OPEN_HINT);
     if (Date.now() > deadline) {
       child.kill();
