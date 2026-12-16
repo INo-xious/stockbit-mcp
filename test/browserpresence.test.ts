@@ -9,6 +9,8 @@ import {
   detectStockbit,
   ensureStockbitOpen,
   installedBrowsers,
+  linuxBrowserName,
+  linuxStockbitWindows,
   looksLikeStockbit,
   openUrl,
   resolveBrowser,
@@ -172,6 +174,34 @@ test("a window title must be the Stockbit SITE, not merely contain the word", ()
   // test. Tightening it further would trade a false positive that cannot occur for false negatives
   // that can.
   assert.equal(looksLikeStockbit("My stockbit project - File Explorer"), true);
+});
+
+test("on Linux, a browser's helper processes are not counted as the browser", () => {
+  // Machine-independent: the live test below only catches this while Chrome happens to be running.
+  for (const helper of ["chrome_crashpad", "chrome-native-h", "chrome_crashpad_handler", "firefoxd", "operator"]) {
+    assert.equal(linuxBrowserName(helper), undefined, `${helper} is not a browser`);
+  }
+  assert.equal(linuxBrowserName("chrome"), "chrome");
+  assert.equal(linuxBrowserName("  firefox\n"), "firefox");
+  assert.equal(linuxBrowserName("firefox-bin"), "firefox");
+  assert.equal(linuxBrowserName("vivaldi-bin"), "vivaldi");
+  assert.equal(linuxBrowserName(""), undefined);
+});
+
+test("on Linux, a Stockbit title only counts when a browser owns the window", () => {
+  // Fixture `wmctrl -lp` output: id, desktop, pid, client machine, title.
+  const wmctrl = [
+    "0x01000001  0 4242   host Saham: BBRI - PT. Bank Rakyat Indonesia (Persero) Tbk. | Stockbit - Google Chrome",
+    "0x02000002  0 777    host Stockbit MCP project review — Claude",
+    "0x03000003  0 4242   host Inbox - Google Chrome",
+    "0x04000004  0 0      N/A  Stockbit - Investasi Saham",
+    "garbage line",
+  ].join("\n");
+  const byPid = new Map([[4242, "chrome"]]);
+  assert.deepEqual(linuxStockbitWindows(wmctrl, byPid), [
+    "chrome: Saham: BBRI - PT. Bank Rakyat Indonesia (Persero) Tbk. | Stockbit - Google Chrome",
+  ]);
+  assert.deepEqual(linuxStockbitWindows(wmctrl, new Map()), []);
 });
 
 test("only browser processes are considered, which is what makes the title rule safe", async () => {

@@ -76,9 +76,15 @@ function npmPackJson() {
 
 function packFileList() {
   const out = npmPackJson();
-  // `npm pack --json` prints an array with one entry per tarball it would build.
+  // `npm pack --json` prints one entry per tarball it would build: an array up to npm 11, and from
+  // npm 12 an object keyed by package name (`{ "stockbit-mcp": { ... } }`). Accept both, and the
+  // bare-entry form, rather than pin an npm major the engines field does not.
   const parsed = JSON.parse(out);
-  const entry = Array.isArray(parsed) ? parsed[0] : parsed;
+  const entry = Array.isArray(parsed)
+    ? parsed[0]
+    : Array.isArray(parsed?.files)
+      ? parsed
+      : Object.values(parsed ?? {})[0];
   if (!entry || !Array.isArray(entry.files)) {
     throw new Error("npm pack --json did not return a file list");
   }
