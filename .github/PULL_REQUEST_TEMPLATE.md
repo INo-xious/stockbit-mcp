@@ -19,4 +19,4 @@
 - [ ] No fixture contains a real account number, name or watchlist
 - [ ] A `CHANGELOG.md` entry under `## [Unreleased]`
 - [ ] The evidence words are used as `CONTEXT.md` defines them
-- [ ] No AI co-author trailer in the commits
+- [ ] AI used in this commit.
