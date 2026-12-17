@@ -67,9 +67,6 @@ const BROWSER_PROCESSES = [
   "arc.exe",
 ];
 
-/** macOS/Linux process names for the same set. */
-const BROWSER_NAMES = ["Google Chrome", "Microsoft Edge", "Firefox", "Brave Browser", "Safari", "Arc", "Vivaldi"];
-
 export interface BrowserPresence {
   /** Whether any known browser process is running. */
   browserRunning: boolean;
@@ -246,28 +243,72 @@ async function macPresence(): Promise<BrowserPresence> {
 
 /* ----------------------------------------- Linux ----------------------------------------- */
 
-async function linuxPresence(): Promise<BrowserPresence> {
-  const titles = await run("wmctrl", ["-l"]);
-  const haveWmctrl = titles.trim().length > 0;
-  const matches = titles
-    .split(/\r?\n/)
-    .filter((l) => looksLikeStockbit(l))
-    .map((l) => l.trim());
+// Match whole Linux process names so helpers such as chrome_crashpad never count.
+// ps may truncate comm to 15 bytes (e.g. chromium-browser becomes chromium-browse).
+const LINUX_BROWSERS = new Map<string, string>([
+  ["chrome", "chrome"],
+  ["google-chrome", "chrome"],
+  ["chromium", "chromium"],
+  ["chromium-browser", "chromium"],
+  ["chromium-browse", "chromium"],
+  ["msedge", "msedge"],
+  ["microsoft-edge", "msedge"],
+  ["firefox", "firefox"],
+  ["firefox-esr", "firefox"],
+  ["brave", "brave"],
+  ["brave-browser", "brave"],
+  ["opera", "opera"],
+  ["vivaldi", "vivaldi"],
+]);
 
-  const ps = await run("ps", ["-eo", "comm="]);
-  const browsers = [...new Set(ps.split(/\r?\n/).map((l) => l.trim()))].filter((name) =>
-    BROWSER_NAMES.concat(BROWSER_PROCESSES).some((b) =>
-      name.toLowerCase().includes(b.toLowerCase().replace(".exe", "")),
-    ),
-  );
+export function linuxBrowserName(comm: string): string | undefined {
+  return LINUX_BROWSERS.get(comm.trim().toLowerCase().replace(/-bin$/, ""));
+}
+
+/**
+ * Stockbit-looking titles from `wmctrl -lp`, kept only when the window's owner is a browser.
+ *
+ * `wmctrl` lists EVERY window, so without the owner check a terminal, an editor or a chat app whose
+ * title mentions Stockbit counted as Stockbit being open. Columns are id, desktop, pid, client
+ * machine, then the title, which may contain spaces. A window whose pid is 0 or unknown is dropped:
+ * an unattributable title is not evidence.
+ */
+export function linuxStockbitWindows(wmctrl: string, browserByPid: ReadonlyMap<number, string>): string[] {
+  const matches: string[] = [];
+  for (const line of wmctrl.split(/\r?\n/)) {
+    const m = /^\S+\s+-?\d+\s+(\d+)\s+\S+\s(.*)$/.exec(line.trim());
+    if (!m) continue;
+    const browser = browserByPid.get(Number(m[1]));
+    const title = m[2].trim();
+    if (browser && looksLikeStockbit(title)) matches.push(`${browser}: ${title}`);
+  }
+  return matches;
+}
+
+async function linuxPresence(): Promise<BrowserPresence> {
+  const titles = await run("wmctrl", ["-lp"]);
+  const ps = await run("ps", ["-eo", "pid=,comm="]);
+  return linuxPresenceFromOutput(ps, titles);
+}
+
+export function linuxPresenceFromOutput(ps: string, titles: string): BrowserPresence {
+  const browserByPid = new Map<number, string>();
+  for (const line of ps.split(/\r?\n/)) {
+    const m = /^\s*(\d+)\s+(.+)$/.exec(line);
+    if (!m) continue;
+    const name = linuxBrowserName(m[2]);
+    if (name && Number(m[1]) > 0) browserByPid.set(Number(m[1]), name);
+  }
+  const browsers = [...new Set(browserByPid.values())];
+  const matches = linuxStockbitWindows(titles, browserByPid);
 
   return {
-    browserRunning: browsers.length > 0 || haveWmctrl,
+    browserRunning: browsers.length > 0,
     stockbitOpen: matches.length > 0,
     exact: false,
     browsers,
     matches,
-    platform: process.platform,
+    platform: "linux",
   };
 }
 
