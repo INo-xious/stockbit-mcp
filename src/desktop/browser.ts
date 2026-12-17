@@ -67,9 +67,6 @@ const BROWSER_PROCESSES = [
   "arc.exe",
 ];
 
-/** macOS/Linux process names for the same set. */
-const BROWSER_NAMES = ["Google Chrome", "Microsoft Edge", "Firefox", "Brave Browser", "Safari", "Arc", "Vivaldi"];
-
 export interface BrowserPresence {
   /** Whether any known browser process is running. */
   browserRunning: boolean;
@@ -246,20 +243,26 @@ async function macPresence(): Promise<BrowserPresence> {
 
 /* ----------------------------------------- Linux ----------------------------------------- */
 
-/**
- * The browser a Linux process name (`ps -o comm`) belongs to, or `undefined` for anything else.
- *
- * An EXACT match, not a substring one. Chrome runs helpers next to the browser — `chrome_crashpad`,
- * `chrome-native-h` (comm is cut to 15 characters) — and a substring rule counted every one of
- * them as a browser. The only variant accepted is the `-bin` suffix some distributions give the
- * real binary behind a wrapper script (`firefox-bin`, `vivaldi-bin`), and it is reported under the
- * browser's own name.
- */
+// Match whole Linux process names so helpers such as chrome_crashpad never count.
+// ps may truncate comm to 15 bytes (e.g. chromium-browser becomes chromium-browse).
+const LINUX_BROWSERS = new Map<string, string>([
+  ["chrome", "chrome"],
+  ["google-chrome", "chrome"],
+  ["chromium", "chromium"],
+  ["chromium-browser", "chromium"],
+  ["chromium-browse", "chromium"],
+  ["msedge", "msedge"],
+  ["microsoft-edge", "msedge"],
+  ["firefox", "firefox"],
+  ["firefox-esr", "firefox"],
+  ["brave", "brave"],
+  ["brave-browser", "brave"],
+  ["opera", "opera"],
+  ["vivaldi", "vivaldi"],
+]);
+
 export function linuxBrowserName(comm: string): string | undefined {
-  const name = comm.trim().toLowerCase().replace(/-bin$/, "");
-  if (!name) return undefined;
-  const known = BROWSER_NAMES.concat(BROWSER_PROCESSES).map((b) => b.toLowerCase().replace(/\.exe$/, ""));
-  return known.includes(name) ? name : undefined;
+  return LINUX_BROWSERS.get(comm.trim().toLowerCase().replace(/-bin$/, ""));
 }
 
 /**
@@ -284,26 +287,28 @@ export function linuxStockbitWindows(wmctrl: string, browserByPid: ReadonlyMap<n
 
 async function linuxPresence(): Promise<BrowserPresence> {
   const titles = await run("wmctrl", ["-lp"]);
-  const haveWmctrl = titles.trim().length > 0;
-
   const ps = await run("ps", ["-eo", "pid=,comm="]);
+  return linuxPresenceFromOutput(ps, titles);
+}
+
+export function linuxPresenceFromOutput(ps: string, titles: string): BrowserPresence {
   const browserByPid = new Map<number, string>();
   for (const line of ps.split(/\r?\n/)) {
     const m = /^\s*(\d+)\s+(.+)$/.exec(line);
     if (!m) continue;
     const name = linuxBrowserName(m[2]);
-    if (name) browserByPid.set(Number(m[1]), name);
+    if (name && Number(m[1]) > 0) browserByPid.set(Number(m[1]), name);
   }
   const browsers = [...new Set(browserByPid.values())];
   const matches = linuxStockbitWindows(titles, browserByPid);
 
   return {
-    browserRunning: browsers.length > 0 || haveWmctrl,
+    browserRunning: browsers.length > 0,
     stockbitOpen: matches.length > 0,
     exact: false,
     browsers,
     matches,
-    platform: process.platform,
+    platform: "linux",
   };
 }
 

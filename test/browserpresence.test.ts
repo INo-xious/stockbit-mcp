@@ -10,6 +10,7 @@ import {
   ensureStockbitOpen,
   installedBrowsers,
   linuxBrowserName,
+  linuxPresenceFromOutput,
   linuxStockbitWindows,
   looksLikeStockbit,
   openUrl,
@@ -188,6 +189,36 @@ test("on Linux, a browser's helper processes are not counted as the browser", ()
   assert.equal(linuxBrowserName(""), undefined);
 });
 
+test("Linux attributes Stockbit windows to distro-specific browser processes", () => {
+  for (const [comm, name] of [
+    ["chromium", "chromium"],
+    ["chromium-browse", "chromium"],
+    ["chromium-browser", "chromium"],
+    ["firefox-esr", "firefox"],
+    ["brave-browser", "brave"],
+    ["google-chrome", "chrome"],
+    ["microsoft-edge", "msedge"],
+  ]) {
+    const presence = linuxPresenceFromOutput(`   42 ${comm}\n`, "0x01 0 42 host Stockbit - Investasi Saham");
+    assert.equal(presence.browserRunning, true, comm);
+    assert.equal(presence.stockbitOpen, true, comm);
+    assert.deepEqual(presence.browsers, [name]);
+    assert.deepEqual(presence.matches, [`${name}: Stockbit - Investasi Saham`]);
+  }
+});
+
+test("Linux requires a browser process even when wmctrl lists windows", () => {
+  for (const ps of ["", "  42 code\n  43 chrome_crashpad"]) {
+    const presence = linuxPresenceFromOutput(ps, "0x01 0 42 host Stockbit project");
+    assert.equal(presence.browserRunning, false);
+    assert.equal(presence.stockbitOpen, false);
+    assert.deepEqual(presence.browsers, []);
+  }
+  const background = linuxPresenceFromOutput("  42 chrome", "");
+  assert.equal(background.browserRunning, true);
+  assert.equal(background.stockbitOpen, false);
+});
+
 test("on Linux, a Stockbit title only counts when a browser owns the window", () => {
   // Fixture `wmctrl -lp` output: id, desktop, pid, client machine, title.
   const wmctrl = [
@@ -210,7 +241,7 @@ test("only browser processes are considered, which is what makes the title rule 
   // macOS reports application names (`MAC_SCRIPT` in src/desktop/browser.ts), and Brave's is
   // "Brave Browser" — so the bare "brave" alone failed this test on any Mac with Brave running.
   const browserish =
-    /^(chrome|msedge|firefox|brave|brave browser|opera|vivaldi|arc|google chrome|microsoft edge|safari)$/i;
+    /^(chrome|chromium|msedge|firefox|brave|brave browser|opera|vivaldi|arc|google chrome|microsoft edge|safari)$/i;
   for (const name of presence.browsers) {
     assert.ok(browserish.test(name), `${name} is not a browser and should not have been counted`);
   }
